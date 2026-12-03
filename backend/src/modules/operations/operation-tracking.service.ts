@@ -12,7 +12,7 @@ export class OperationTrackingService {
     if (Array.isArray(value)) return value.slice(0, 50).map(item => this.sanitize(item, depth + 1));
     if (!value || typeof value !== 'object') return typeof value === 'string' && value.length > 2000 ? value.slice(0, 2000) + '…' : value;
     return Object.fromEntries(Object.entries(value).slice(0, 100).map(([key, item]) => [key,
-      /password|senha|token|secret|certificate|certificado|authorization|cookie|pfx|private.?key|client.?secret|app.?key|client.?id/i.test(key) ? '***' : this.sanitize(item, depth + 1),
+      /password|senha|token|secret|certificate|certificado|authorization|cookie|pfx|private.?key|client.?secret|app.?key|client.?id|verification.?code.?hash/i.test(key) ? '***' : this.sanitize(item, depth + 1),
     ]));
   }
 
@@ -77,6 +77,9 @@ export class OperationTrackingService {
   }
 
   async detail(id: string) {
-    return (await this.db.query(`SELECT o.*,u.name "userName",u.email "userEmail" FROM operation_runs o LEFT JOIN users u ON u.id=o.user_id WHERE o.id=$1`, [id]))[0] || null;
+    const row = (await this.db.query(`SELECT o.*,u.name "userName",u.email "userEmail" FROM operation_runs o LEFT JOIN users u ON u.id=o.user_id WHERE o.id=$1`, [id]))[0];
+    if (!row) return null;
+    // Registros antigos guardaram segredos que hoje são mascarados na gravação; mascara também na leitura.
+    return { ...row, request_summary: this.sanitize(row.request_summary), response_summary: this.sanitize(row.response_summary) };
   }
 }

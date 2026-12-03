@@ -5,8 +5,10 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  AfterLoad,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
+import { removePasswordHashes } from '../../../common/security/remove-password-hashes';
 
 @Entity('audit_logs')
 export class AuditLog {
@@ -48,4 +50,12 @@ export class AuditLog {
   @ManyToOne(() => User, (user) => user.auditLogs)
   @JoinColumn({ name: 'user_id' })
   user: User;
+
+  // Registros antigos gravaram entidades com o usuário relacionado (ex.: commission.deleted), hash
+  // da senha junto. O histórico fica intacto no banco; o hash só não sai na leitura.
+  @AfterLoad()
+  hidePasswordHashes() {
+    this.oldData = removePasswordHashes(this.oldData);
+    this.newData = removePasswordHashes(this.newData);
+  }
 }

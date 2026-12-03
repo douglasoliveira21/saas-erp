@@ -105,7 +105,7 @@ export class AuthService {
     await this.assertIpNotBlocked(client.ip);
     await this.verifyCaptcha(loginDto.captchaToken, client.ip);
     this.throttle('login:' + (client.ip || 'unknown') + ':' + email);
-    const user = await this.usersService.findByEmail(email);
+    const user = await this.usersService.findByEmailWithPassword(email);
     if (!user) {
       // Conta que nem existe também conta como falha pro IP - é exatamente o caso de alguém
       // tentando adivinhar emails, não só senhas de contas reais.
@@ -199,7 +199,7 @@ export class AuthService {
 
   async updateProfile(userId: string, dto: { name?: string; email?: string; password?: string; currentPassword?: string }) {
     const user = await this.usersService.findOne(userId);
-    if (dto.password) { if (!dto.currentPassword) throw new BadRequestException('Senha atual e obrigatoria para alterar a senha'); if (!await bcrypt.compare(dto.currentPassword, user.password)) throw new BadRequestException('Senha atual incorreta'); }
+    if (dto.password) { if (!dto.currentPassword) throw new BadRequestException('Senha atual e obrigatoria para alterar a senha'); if (!await bcrypt.compare(dto.currentPassword, await this.usersService.getPasswordHash(userId))) throw new BadRequestException('Senha atual incorreta'); }
     const data: any = {}; if (dto.name) data.name=dto.name; if (dto.email && dto.email !== user.email) data.email=dto.email; if (dto.password) data.password=await bcrypt.hash(dto.password,12);
     if (!Object.keys(data).length) return { message:'Nenhuma alteracao realizada', user:{id:user.id,name:user.name,email:user.email,role:user.role} };
     await this.usersService.update(userId,data); const updated=await this.usersService.findOne(userId);
