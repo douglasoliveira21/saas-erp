@@ -30,7 +30,13 @@ export class CustomerPortalService {
   ) {}
 
   private digits(value = '') { return value.replace(/\D/g, ''); }
-  private safe(user: PortalUser) { const { password, ...result } = user; return result; }
+  private safe(user: PortalUser) { const { password, verificationCodeHash, toJSON, ...result } = user; return result; }
+
+  // Único caminho que traz os segredos (select: false na entidade): login e conferência de código.
+  private findWithSecret(email: string, secret: 'password' | 'verificationCodeHash') {
+    return this.users.createQueryBuilder('u').leftJoinAndSelect('u.customer', 'customer')
+      .addSelect('u.' + secret).where('u.email = :email', { email }).getOne();
+  }
 
   async findCompany(cnpj: string) {
     const normalized = this.digits(cnpj);
@@ -66,7 +72,7 @@ export class CustomerPortalService {
   async verifyEmail(emailValue: string, codeValue: string) {
     const email = String(emailValue || '').trim().toLowerCase();
     const codeHash = crypto.createHash('sha256').update(String(codeValue || '').trim()).digest('hex');
-    const user = await this.users.findOne({ where: { email } });
+    const user = await this.findWithSecret(email, 'verificationCodeHash');
     if (!user || user.status !== 'pending' || !user.verificationCodeHash || user.verificationCodeHash !== codeHash)
       throw new BadRequestException('Código inválido');
     if (!user.verificationExpiresAt || user.verificationExpiresAt < new Date())
@@ -94,7 +100,7 @@ export class CustomerPortalService {
     const email = String(emailValue || '').trim().toLowerCase();
     if (String(newPassword || '').length < 8) throw new BadRequestException('A nova senha deve ter pelo menos 8 caracteres');
     const codeHash = crypto.createHash('sha256').update(String(codeValue || '').trim()).digest('hex');
-    const user = await this.users.findOne({ where: { email } });
+    const user = await this.findWithSecret(email, 'verificationCodeHash');
     if (!user || user.status !== 'active' || !user.verificationCodeHash || user.verificationCodeHash !== codeHash)
       throw new BadRequestException('Código inválido');
     if (!user.verificationExpiresAt || user.verificationExpiresAt < new Date())
@@ -106,7 +112,7 @@ export class CustomerPortalService {
   }
 
   async login(email: string, password: string) {
-    const user = await this.users.findOne({ where: { email: String(email || '').trim().toLowerCase() }, relations: ['customer'] });
+    const user = await this.findWithSecret(String(email || '').trim().toLowerCase(), 'password');
     if (!user || !await bcrypt.compare(password || '', user.password)) throw new UnauthorizedException('Credenciais inválidas');
     if (user.status !== 'active') throw new ForbiddenException(user.status === 'pending' ? 'Cadastro aguardando aprovação' : 'Usuário bloqueado');
     await this.users.update(user.id, { lastLoginAt: new Date() });

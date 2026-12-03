@@ -84,6 +84,18 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { email } });
   }
 
+  // O hash fica fora do SELECT por padrão (ver User.password). Só login e troca de senha usam os
+  // dois métodos abaixo; o resultado deles não deve ser devolvido pela API.
+  async findByEmailWithPassword(email: string): Promise<User> {
+    return this.usersRepository.createQueryBuilder('user').addSelect('user.password').where('user.email = :email', { email }).getOne();
+  }
+
+  async getPasswordHash(id: string): Promise<string> {
+    const user = await this.usersRepository.createQueryBuilder('user').addSelect('user.password').where('user.id = :id', { id }).getOne();
+    if (!user) throw new NotFoundException('Usuário não encontrado');
+    return user.password;
+  }
+
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
     const user = await this.findOne(id);
 
@@ -111,8 +123,9 @@ export class UsersService {
   }
 
   async findTechnicians(): Promise<User[]> {
+    const tenantId = this.tenantContext.getTenantId();
     return this.usersRepository.find({
-      where: { role: UserRole.TECNICO, active: true },
+      where: { role: UserRole.TECNICO, active: true, ...(tenantId ? { tenantId } : {}) },
       order: { name: 'ASC' },
     });
   }

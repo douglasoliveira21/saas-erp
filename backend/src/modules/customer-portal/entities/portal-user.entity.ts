@@ -8,7 +8,7 @@ export class PortalUser {
   @Column({ name: 'customer_id', type: 'uuid' }) customerId: string;
   @Column({ length: 180 }) name: string;
   @Column({ length: 255, unique: true }) email: string;
-  @Column({ length: 255 }) password: string;
+  @Column({ length: 255, select: false }) password: string;
   @Column({ length: 30, nullable: true }) phone: string;
   @Column({ length: 80, nullable: true }) department: string;
   @Column({ type: 'varchar', length: 20, default: 'user' }) role: 'admin' | 'manager' | 'finance' | 'user';
@@ -17,9 +17,15 @@ export class PortalUser {
   @Column({ name: 'approved_at', type: 'timestamp', nullable: true }) approvedAt: Date | null;
   @Column({ name: 'approved_by', type: 'uuid', nullable: true }) approvedBy: string | null;
   @Column({ name: 'last_login_at', type: 'timestamp', nullable: true }) lastLoginAt: Date | null;
-  @Column({ name: 'verification_code_hash', length: 64, nullable: true }) verificationCodeHash: string | null;
+  // Hash de um código de 6 dígitos: quem o lê descobre o código por força bruta e troca a senha.
+  @Column({ name: 'verification_code_hash', length: 64, nullable: true, select: false }) verificationCodeHash: string | null;
   @Column({ name: 'verification_expires_at', type: 'timestamp', nullable: true }) verificationExpiresAt: Date | null;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;
   @ManyToOne(() => Customer) @JoinColumn({ name: 'customer_id' }) customer: Customer;
+
+  toJSON() {
+    const { password, verificationCodeHash, ...safe } = this;
+    return safe;
+  }
 }

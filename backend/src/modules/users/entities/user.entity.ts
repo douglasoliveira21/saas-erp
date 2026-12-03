@@ -7,7 +7,6 @@ import {
   UpdateDateColumn,
   OneToMany,
 } from 'typeorm';
-import { Exclude } from 'class-transformer';
 import { UserRole } from '../../../common/enums/user-role.enum';
 import { Sale } from '../../sales/entities/sale.entity';
 import { Commission } from '../../commissions/entities/commission.entity';
@@ -27,8 +26,9 @@ export class User {
   @Column({ unique: true, length: 255 })
   email: string;
 
-  @Column()
-  @Exclude()
+  // Fora do SELECT por padrão: quem precisa comparar a senha pede o hash explicitamente (ver
+  // UsersService). Vale também para a relação carregada por outra entidade (technician etc.).
+  @Column({ select: false })
   password: string;
 
   @Column({
@@ -73,4 +73,11 @@ export class User {
 
   @OneToMany(() => AuditLog, (log) => log.user)
   auditLogs: AuditLog[];
+
+  // Cobre o objeto que ainda tem o hash em memória (retorno de save() na criação ou na troca de
+  // senha): ele nunca entra em nenhum JSON, seja resposta da API ou coluna jsonb.
+  toJSON() {
+    const { password, ...safe } = this;
+    return safe;
+  }
 }

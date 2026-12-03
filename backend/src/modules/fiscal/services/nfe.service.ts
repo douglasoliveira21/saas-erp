@@ -51,6 +51,10 @@ const NFCE_MG_HOM = {
   urlChave: 'https://hportalsped.fazenda.mg.gov.br/portalnfce',
 };
 
+// Retornos em que o número já está ocupado na SEFAZ e não pode ser reaproveitado:
+// duplicidade (204/539), denegação (110/205/301/302/303), já inutilizado (206/256) e já cancelado (218).
+const CSTAT_NUMERO_CONSUMIDO = ['110', '204', '205', '206', '218', '256', '301', '302', '303', '539'];
+
 @Injectable()
 export class NfeService {
   private readonly logger = new Logger(NfeService.name);
@@ -177,6 +181,9 @@ export class NfeService {
       throw new BadRequestException('NF-e requer pelo menos 1 item/produto. Vincule a uma venda com itens.');
     }
 
+    // Preenchido enquanto o número reservado ainda não foi enviado à SEFAZ.
+    let releaseUnsentNumber: (() => Promise<void>) | null = null;
+
     try {
       invoice.status = 'processando';
       await this.invoiceRepository.save(invoice);
@@ -185,6 +192,7 @@ export class NfeService {
       const isNfce = modelo === '65';
       const series = isNfce ? (config.nfceSeries || 1) : config.nfeSeries;
       const number = await this.reserveFiscalNumber(config.id, series, isNfce);
+      releaseUnsentNumber = () => this.releaseFiscalNumber(config.id, number, isNfce);
       let numberCanBeReused = false;
       invoice.number = number;
       invoice.series = series;
@@ -223,6 +231,9 @@ export class NfeService {
 
       this.logger.log('Enviando NF-e para SEFAZ... Modelo: ' + modelo + ' Numero: ' + number);
       this.logger.log('Lote XML (primeiros 800): ' + nfeLote.substring(0, 800));
+      // A partir do envio não se sabe se a SEFAZ recebeu o documento (ex.: timeout),
+      // então uma exceção não pode mais devolver o número.
+      releaseUnsentNumber = null;
       const response = await this.soapRequest(endpoints.NFeAutorizacao4, envelope, agent);
       this.logger.log('Resposta SEFAZ completa: ' + response);
 
@@ -254,8 +265,7 @@ export class NfeService {
         } else {
           invoice.status = 'rejeitada';
           invoice.rejectionReason = `${cStatProt}: ${xMotivoProt}`;
-          // Denegação (110/301/302) também consome a numeração legalmente.
-          numberCanBeReused = !['110', '301', '302'].includes(cStatProt);
+          numberCanBeReused = !CSTAT_NUMERO_CONSUMIDO.includes(cStatProt);
         }
       } else if (cStatLote === '103') {
         // Lote em processamento - consultar recibo
@@ -279,8 +289,8 @@ export class NfeService {
             invoice.status = 'rejeitada';
             invoice.rejectionReason = `${cStatRet}: ${xMotivoRet}`;
             // Rejeições retornadas após consulta do recibo não foram aceitas pela
-            // SEFAZ e podem devolver a numeração (exceto denegação).
-            numberCanBeReused = !['110', '301', '302'].includes(cStatRet);
+            // SEFAZ e podem devolver a numeração (exceto número já consumido).
+            numberCanBeReused = !CSTAT_NUMERO_CONSUMIDO.includes(cStatRet);
           }
         } else {
           invoice.status = 'rejeitada';
@@ -290,7 +300,7 @@ export class NfeService {
       } else {
         invoice.status = 'rejeitada';
         invoice.rejectionReason = `${cStatLote}: ${xMotivoLote}`;
-        numberCanBeReused = true;
+        numberCanBeReused = !CSTAT_NUMERO_CONSUMIDO.includes(cStatLote);
       }
 
       invoice.queueStatus = 'processado';
@@ -308,6 +318,8 @@ export class NfeService {
       invoice.nextRetryAt = new Date(Date.now() + Math.min(invoice.retryCount, 24) * 60 * 60 * 1000);
       invoice.rejectionReason = e.message;
       await this.invoiceRepository.save(invoice);
+      // Falha antes do envio (montagem, assinatura etc.): o número volta a ficar livre.
+      if (releaseUnsentNumber) await releaseUnsentNumber();
       throw new BadRequestException('Erro ao emitir NF-e: ' + e.message);
     }
   }
